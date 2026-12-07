@@ -271,7 +271,7 @@ async function obtenerViajesPendientes(req, res) {
            WHERE ce.conductor_id = $1
              AND ce.disponible = TRUE
          )
-       ORDER BY v.fecha_creacion ASC`,
+                ORDER BY v.fecha_creacion DESC`,
       [conductorId]
     );
 
