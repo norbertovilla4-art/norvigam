@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "administrador",
-    "slug": "administrador",
+    "name": "Tura Movil Administrador",
+    "slug": "tura-movil-administrador",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "administrador",
+    "scheme": "turaadministrador",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon"
@@ -17,7 +17,8 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.turamovil.administrador"
     },
     "web": {
       "output": "server",
@@ -33,11 +34,24 @@
           "imageWidth": 76
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "expo-web-browser",
+      "expo-image"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "owner": "norvigam",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "1670d2ab-88ab-49b2-814c-7a0a935a0388"
+      }
     }
   }
 }

@@ -17,3 +17,17 @@ export async function actualizarUbicacion(
 
   return respuesta.data;
 }
+export async function registrarConductor(datos: {
+  nombre: string;
+  apellido: string;
+  telefono: string;
+  correo: string;
+  password: string;
+}) {
+  const respuesta = await api.post('/auth/register', {
+    ...datos,
+    rol: 'conductor',
+  });
+
+  return respuesta.data;
+}

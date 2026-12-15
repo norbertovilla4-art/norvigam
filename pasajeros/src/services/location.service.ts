@@ -1,4 +1,3 @@
-
 import * as Location from 'expo-location';
 
 export interface UbicacionPasajero {
@@ -9,37 +8,36 @@ export interface UbicacionPasajero {
 
 export async function obtenerUbicacionActual(): Promise<UbicacionPasajero> {
   const permiso = await Location.requestForegroundPermissionsAsync();
-
   if (permiso.status !== 'granted') {
     throw new Error('Debes permitir el acceso a tu ubicación.');
   }
 
-  const ubicacion = await Location.getCurrentPositionAsync({
+  const posicion = await Location.getCurrentPositionAsync({
     accuracy: Location.Accuracy.High,
   });
+  const latitud = posicion.coords.latitude;
+  const longitud = posicion.coords.longitude;
 
-  const latitud = ubicacion.coords.latitude;
-  const longitud = ubicacion.coords.longitude;
-
-  const direcciones = await Location.reverseGeocodeAsync({
-    latitude: latitud,
-    longitude: longitud,
-  });
-
-  const lugar = direcciones[0];
-
-  const direccion = lugar
-    ? [
+  // La dirección es complementaria: si el servicio de geocodificación falla,
+  // conservamos las coordenadas GPS para que el pasajero pueda continuar.
+  let direccion = 'Ubicación actual';
+  try {
+    const direcciones = await Location.reverseGeocodeAsync({
+      latitude: latitud,
+      longitude: longitud,
+    });
+    const lugar = direcciones[0];
+    if (lugar) {
+      direccion = [
         lugar.street,
         lugar.streetNumber,
         lugar.district,
         lugar.city,
-      ].filter(Boolean).join(', ')
-    : 'Ubicación actual';
+      ].filter(Boolean).join(', ') || direccion;
+    }
+  } catch (error) {
+    console.log('No se pudo resolver la dirección GPS:', error);
+  }
 
-  return {
-    latitud,
-    longitud,
-    direccion,
-  };
+  return { latitud, longitud, direccion };
 }

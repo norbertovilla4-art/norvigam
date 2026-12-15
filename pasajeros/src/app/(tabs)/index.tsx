@@ -49,7 +49,7 @@ export default function HomeScreen() {
 
       <View style={styles.card}>
         <Text style={styles.titulo}>¿A dónde vamos hoy?</Text>
-        <TouchableOpacity style={styles.boton}>
+        <TouchableOpacity style={styles.boton} onPress={() => router.push('/(tabs)/solicitar')}>
           <Text style={styles.botonTexto}>SOLICITAR UN VIAJE</Text>
         </TouchableOpacity>
       </View>
