@@ -10,6 +10,7 @@ const authRoutes = require('./routes/auth/auth.routes');
 const viajesRoutes = require('./routes/viajes.routes');
 const conductoresRoutes = require('./routes/conductores.routes');
 const vehiculosRoutes = require('./routes/vehiculos.routes');
+const busquedaRoutes = require('./routes/busqueda.routes');
 const ubicacionesRoutes = require('./routes/ubicaciones.routes');
 const app = express();
 const adminRoutes = require('./routes/admin.routes');
@@ -35,6 +36,7 @@ app.use('/api/viajes', viajesRoutes);
 app.use('/api/conductores', conductoresRoutes);
 app.use('/api/vehiculos', vehiculosRoutes);
 app.use('/api/ubicaciones', ubicacionesRoutes);
+app.use('/api/busqueda', busquedaRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/documentos', documentosRoutes);
 // Ruta principal
