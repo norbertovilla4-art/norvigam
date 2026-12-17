@@ -1,4 +1,4 @@
-
+ 
 import { useState } from 'react';
 import {
   View,
@@ -28,10 +28,8 @@ export default function LoginScreen() {
 
     try {
       setCargando(true);
-
       await iniciarSesionConductor(telefono.trim(), password);
-
-       router.replace('/(conductor)');
+      router.replace('/(conductor)');
     } catch (error: any) {
       const mensaje =
         error.response?.data?.message ||
@@ -82,6 +80,17 @@ export default function LoginScreen() {
             <Text style={styles.botonTexto}>INICIAR SESIÓN</Text>
           )}
         </TouchableOpacity>
+
+        <Text style={styles.registroTexto}>¿No tienes una cuenta?</Text>
+         <TouchableOpacity
+  style={styles.botonRegistro}
+  onPress={() => router.push('/auth/register' as any)}
+  disabled={cargando}
+>
+  <Text style={styles.botonRegistroTexto}>
+    REGISTRARME COMO CONDUCTOR
+  </Text>
+</TouchableOpacity>
 
         <Text style={styles.pie}>
           Tura Móvil · Buenaventura, Colombia
@@ -140,6 +149,24 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: 'bold',
     fontSize: 16,
+  },
+  registroTexto: {
+    color: '#687386',
+    textAlign: 'center',
+    marginTop: 22,
+    marginBottom: 12,
+  },
+  botonRegistro: {
+    borderWidth: 1,
+    borderColor: '#0877D1',
+    padding: 15,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  botonRegistroTexto: {
+    color: '#0877D1',
+    fontWeight: 'bold',
+    fontSize: 14,
   },
   pie: {
     color: '#687386',

@@ -145,3 +145,37 @@ export async function solicitarViaje(datos: {
     body: JSON.stringify(datos),
   });
 }
+
+export interface ViajePasajero {
+  id: string;
+  pasajero_id: string;
+  conductor_id: string | null;
+  estado: 'solicitado' | 'aceptado' | 'en_camino' | 'en_curso' | 'completado' | 'cancelado';
+  tipo_vehiculo: 'Moto' | 'Carro' | 'Taxi';
+  tarifa: number;
+  origen_latitud: number;
+  origen_longitud: number;
+  destino_latitud: number;
+  destino_longitud: number;
+}
+
+export async function obtenerMiViajePasajero() {
+  const token = await SecureStore.getItemAsync(
+    'tura_passenger_token'
+  );
+
+  if (!token) {
+    throw new Error('Debes iniciar sesión.');
+  }
+
+  return solicitar('/viajes/mi-viaje-pasajero', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Cache-Control': 'no-cache',
+    },
+  }) as Promise<{
+    success: boolean;
+    viaje: ViajePasajero | null;
+  }>;
+}

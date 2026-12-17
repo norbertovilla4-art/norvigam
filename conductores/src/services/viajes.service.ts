@@ -56,7 +56,7 @@ export interface ResumenPeriodo {
   ganancias_mes: number | string;
 }
 
-  export interface ViajeCompletado extends SolicitudViaje {
+export interface ViajeCompletado extends SolicitudViaje {
   fecha_actualizacion: string;
   direccion_origen: string;
   direccion_destino: string;
@@ -71,7 +71,13 @@ export interface RespuestaHistorial {
 
 export async function obtenerSolicitudesPendientes(): Promise<SolicitudViaje[]> {
   const respuesta = await api.get<RespuestaSolicitudes>('/viajes/pendientes');
-  return respuesta.data.solicitudes || [];
+  const solicitudes = respuesta.data.solicitudes || [];
+
+  return [...solicitudes].sort((a, b) => {
+    const fechaA = new Date(a.fecha_creacion).getTime();
+    const fechaB = new Date(b.fecha_creacion).getTime();
+    return fechaB - fechaA;
+  });
 }
 
 export async function aceptarViaje(viajeId: string): Promise<RespuestaAceptar> {
@@ -98,3 +104,5 @@ export async function obtenerHistorialGanancias(): Promise<RespuestaHistorial> {
   );
   return respuesta.data;
 }
+
+ 

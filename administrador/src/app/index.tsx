@@ -38,6 +38,7 @@ type Vehiculo = {
   conductor_nombre: string;
   conductor_telefono: string;
 };
+ 
 type Viaje = {
   id: string;
   pasajero_id: string;
@@ -59,6 +60,23 @@ type Viaje = {
   conductor_apellido: string | null;
   conductor_telefono: string | null;
 };
+
+type Documento = {
+  id: string;
+  conductor_id: string;
+  vehiculo_id: string | null;
+  tipo_documento: string;
+  archivo_path: string;
+  estado: string;
+  observaciones: string | null;
+  fecha_registro: string;
+  fecha_revision: string | null;
+  conductor_nombre: string;
+  conductor_apellido: string;
+  conductor_telefono: string;
+  vehiculo_placa: string | null;
+};
+
 type Resumen = {
   usuarios: {
     total: number;
@@ -119,6 +137,11 @@ const [cargandoReporte, setCargandoReporte] = useState(false);
 
 const [filtroViaje, setFiltroViaje] = useState('todos');
 const [busquedaViaje, setBusquedaViaje] = useState('');
+
+const [documentos, setDocumentos] = useState<Documento[]>([]);
+const [filtroDocumento, setFiltroDocumento] = useState('pendiente');
+const [motivosRechazo, setMotivosRechazo] = useState<Record<string, string>>({});
+
   function error(mensaje: string) {
     Alert.alert('Tura Móvil', mensaje);
   }
@@ -397,6 +420,114 @@ async function cargarViajes(authToken: string) {
   setViajes(datos.viajes || []);
 }
 
+async function cargarDocumentos(
+  authToken: string,
+  estado = filtroDocumento
+) {
+  const parametros = new URLSearchParams();
+
+  if (estado !== 'todos') {
+    parametros.set('estado', estado);
+  }
+
+  const respuesta = await fetch(
+    `${API_URL}/admin/documentos?${parametros.toString()}`,
+    {
+      headers: {
+        Authorization: `Bearer ${authToken}`,
+      },
+    }
+  );
+
+  const datos = await respuesta.json();
+
+  if (!respuesta.ok || !datos.success) {
+    throw new Error(datos.message || 'Error al consultar documentos');
+  }
+
+  setDocumentos(datos.documentos || []);
+}
+
+async function abrirDocumento(id: string) {
+  try {
+    const respuesta = await fetch(
+      `${API_URL}/admin/documentos/${encodeURIComponent(id)}/enlace`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    const datos = await respuesta.json();
+
+    if (!respuesta.ok || !datos.success || !datos.url) {
+      throw new Error(datos.message || 'No se pudo abrir el documento');
+    }
+
+    await Linking.openURL(datos.url);
+  } catch (e: any) {
+    error(e.message || 'Error al abrir el documento');
+  }
+}
+
+async function revisarDocumento(
+  documento: Documento,
+  estado: 'aprobado' | 'rechazado'
+) {
+  const observaciones = (motivosRechazo[documento.id] || '').trim();
+
+  if (estado === 'rechazado' && !observaciones) {
+    error('Escribe el motivo del rechazo antes de continuar.');
+    return;
+  }
+
+  const confirmar = Platform.OS === 'web'
+    ? window.confirm(
+        `¿Deseas ${estado} el documento ${documento.tipo_documento}?`
+      )
+    : true;
+
+  if (!confirmar) return;
+
+  try {
+    setCargando(true);
+
+    const respuesta = await fetch(
+      `${API_URL}/admin/documentos/${encodeURIComponent(documento.id)}/revision`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          estado,
+          observaciones: estado === 'rechazado' ? observaciones : null,
+        }),
+      }
+    );
+
+    const datos = await respuesta.json();
+
+    if (!respuesta.ok || !datos.success) {
+      throw new Error(datos.message || 'No se pudo revisar el documento');
+    }
+
+    await cargarDocumentos(token, filtroDocumento);
+
+    if (Platform.OS === 'web') {
+      window.alert(`Documento ${estado} correctamente.`);
+    } else {
+      Alert.alert('Tura Móvil', `Documento ${estado} correctamente.`);
+    }
+  } catch (e: any) {
+    error(e.message || 'Error al revisar documento');
+  } finally {
+    setCargando(false);
+  }
+}
+
   async function cambiarEstadoVehiculo(vehiculo: Vehiculo) {
     const nuevoEstado =
       vehiculo.estado === 'activo' ? 'inactivo' : 'activo';
@@ -480,12 +611,23 @@ async function cargarViajes(authToken: string) {
       await cargarVehiculos(datos.token);
       await cargarViajes(datos.token);
       await cargarReporteFinanciero(datos.token, periodoFinanciero);
-    } catch (e: any) {
-      setToken('');
-      setResumen(null);
-      setUsuarios([]);
-      error(e.message || 'No se pudo conectar con el servidor.');
-    } finally {
+await cargarDocumentos(datos.token, 'pendiente');
+
+} catch (e: any) {
+  console.error('ERROR INICIO DE SESIÓN:', e);
+
+  setToken('');
+  setResumen(null);
+  setUsuarios([]);
+
+  const mensaje = e.message || 'No se pudo conectar con el servidor.';
+
+  if (Platform.OS === 'web') {
+    window.alert('Error al iniciar sesión:\n' + mensaje);
+  } else {
+    Alert.alert('Error de inicio de sesión', mensaje);
+  }
+} finally {
       setCargando(false);
     }
   }
@@ -583,68 +725,24 @@ async function cambiarEstado(usuario: Usuario) {
   );
 }
 
+   
   async function actualizarPanel() {
     setCargando(true);
+
     try {
       await cargarResumen(token);
       await cargarUsuarios(token);
       await cargarVehiculos(token);
+      await cargarViajes(token);
       await cargarReporteFinanciero(token, periodoFinanciero);
+      await cargarDocumentos(token, filtroDocumento);
     } catch (e: any) {
-      {/* GESTIÓN DE VIAJES */}
-<View style={styles.userHeader}>
-  <Text style={styles.userName}>Gestión de viajes</Text>
-  <Text style={styles.userInfo}>
-    Total de viajes: {viajes.length}
-  </Text>
-</View>
-
-{viajes.length === 0 ? (
-  <Text style={styles.empty}>No hay viajes registrados.</Text>
-) : (
-  viajes.map((viaje) => (
-    <View key={viaje.id} style={styles.userCard}>
-      <Text style={styles.userName}>
-        Viaje: {viaje.tipo_vehiculo}
-      </Text>
-
-      <Text style={styles.userInfo}>
-        Pasajero: {viaje.pasajero_nombre} {viaje.pasajero_apellido}
-      </Text>
-
-      <Text style={styles.userInfo}>
-        Teléfono: {viaje.pasajero_telefono}
-      </Text>
-
-      <Text style={styles.userInfo}>
-        Conductor: {viaje.conductor_nombre
-          ? `${viaje.conductor_nombre} ${viaje.conductor_apellido || ''}`
-          : 'Sin asignar'}
-      </Text>
-
-      <Text style={styles.userInfo}>
-        Estado: {viaje.estado}
-      </Text>
-
-      <Text style={styles.userInfo}>
-        Distancia: {viaje.distancia_km} km
-      </Text>
-
-      <Text style={styles.userInfo}>
-        Tarifa: ${Number(viaje.tarifa).toLocaleString('es-CO')}
-      </Text>
-
-      <Text style={styles.userInfo}>
-        Fecha: {new Date(viaje.fecha_creacion).toLocaleString('es-CO')}
-      </Text>
-    </View>
-  ))
-)}
       error(e.message || 'Error al actualizar información.');
     } finally {
       setCargando(false);
     }
   }
+
 
   function cerrarSesion() {
     setToken('');
@@ -688,7 +786,7 @@ async function cambiarEstado(usuario: Usuario) {
 
           <Pressable
             style={styles.loginButton}
-            onPress={iniciarSesion}
+            onPress={() => iniciarSesion()}
             disabled={cargando}
           >
             {cargando ? (
@@ -1004,6 +1102,170 @@ async function cambiarEstado(usuario: Usuario) {
 {!cargando && vehiculos.length === 0 && (
   <Text style={styles.empty}>No hay vehículos registrados.</Text>
 )}
+
+{/* GESTIÓN DE DOCUMENTOS DE CONDUCTORES */}
+<View>
+  <Text style={styles.sectionTitle}>Gestión de documentos</Text>
+  <Text style={styles.userCount}>
+    {documentos.length} documentos registrados
+  </Text>
+</View>
+
+{/* FILTROS DE DOCUMENTOS */}
+<View style={{
+  flexDirection: 'row',
+  flexWrap: 'wrap',
+  gap: 8,
+  marginBottom: 12,
+}}>
+  {[
+    { valor: 'pendiente', texto: 'Pendientes' },
+    { valor: 'aprobado', texto: 'Aprobados' },
+    { valor: 'rechazado', texto: 'Rechazados' },
+    { valor: 'todos', texto: 'Todos' },
+  ].map((filtro) => (
+    <Pressable
+      key={filtro.valor}
+      onPress={async () => {
+        setFiltroDocumento(filtro.valor);
+        try {
+          await cargarDocumentos(token, filtro.valor);
+        } catch (e: any) {
+          error(e.message || 'Error al cargar documentos');
+        }
+      }}
+      style={{
+        backgroundColor:
+          filtroDocumento === filtro.valor ? '#1677E8' : '#E2E8F0',
+        paddingVertical: 10,
+        paddingHorizontal: 14,
+        borderRadius: 8,
+      }}
+    >
+      <Text style={{
+        color: filtroDocumento === filtro.valor ? '#FFFFFF' : '#1E293B',
+        fontWeight: '600',
+      }}>
+        {filtro.texto}
+      </Text>
+    </Pressable>
+  ))}
+</View>
+
+{/* LISTA DE DOCUMENTOS */}
+{documentos.map((documento) => (
+  <View style={styles.userCard} key={documento.id}>
+    <Text style={styles.userName}>
+      {documento.conductor_nombre} {documento.conductor_apellido}
+    </Text>
+
+    <Text style={styles.userInfo}>
+      Teléfono: {documento.conductor_telefono}
+    </Text>
+
+    <Text style={styles.userInfo}>
+      Documento: {documento.tipo_documento}
+    </Text>
+
+    <Text style={styles.userInfo}>
+      Placa: {documento.vehiculo_placa || 'No especificada'}
+    </Text>
+
+    <Text style={styles.userInfo}>
+      Estado: {documento.estado.toUpperCase()}
+    </Text>
+
+    <Text style={styles.userInfo}>
+      Fecha: {new Date(documento.fecha_registro).toLocaleDateString('es-CO')}
+    </Text>
+
+    {documento.observaciones ? (
+      <Text style={styles.userInfo}>
+        Observaciones: {documento.observaciones}
+      </Text>
+    ) : null}
+
+    <Pressable
+      onPress={() => abrirDocumento(documento.id)}
+      style={{
+        backgroundColor: '#0F766E',
+        padding: 12,
+        borderRadius: 8,
+        marginTop: 10,
+      }}
+    >
+      <Text style={{ color: '#FFFFFF', textAlign: 'center', fontWeight: 'bold' }}>
+        VER DOCUMENTO
+      </Text>
+    </Pressable>
+
+    {documento.estado === 'pendiente' && (
+      <>
+        <TextInput
+          style={{
+            backgroundColor: '#FFFFFF',
+            borderWidth: 1,
+            borderColor: '#CBD5E1',
+            borderRadius: 8,
+            padding: 12,
+            marginTop: 10,
+            color: '#1E293B',
+          }}
+          placeholder="Motivo del rechazo (obligatorio para rechazar)"
+          placeholderTextColor="#64748B"
+          value={motivosRechazo[documento.id] || ''}
+          onChangeText={(valor) =>
+            setMotivosRechazo((anterior) => ({
+              ...anterior,
+              [documento.id]: valor,
+            }))
+          }
+        />
+
+        <View style={{
+          flexDirection: 'row',
+          gap: 10,
+          marginTop: 10,
+        }}>
+          <Pressable
+            onPress={() => revisarDocumento(documento, 'aprobado')}
+            style={{
+              flex: 1,
+              backgroundColor: '#15803D',
+              padding: 12,
+              borderRadius: 8,
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', textAlign: 'center', fontWeight: 'bold' }}>
+              APROBAR
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => revisarDocumento(documento, 'rechazado')}
+            style={{
+              flex: 1,
+              backgroundColor: '#DC2626',
+              padding: 12,
+              borderRadius: 8,
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', textAlign: 'center', fontWeight: 'bold' }}>
+              RECHAZAR
+            </Text>
+          </Pressable>
+        </View>
+      </>
+    )}
+  </View>
+))}
+
+{!cargando && documentos.length === 0 && (
+  <Text style={styles.empty}>
+    No hay documentos para este filtro.
+  </Text>
+)}
+
 {/* GESTIÓN DE VIAJES */}
  <View>
   <Text style={styles.sectionTitle}>Gestión de viajes</Text>

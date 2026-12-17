@@ -1,48 +1,192 @@
-﻿
-import { useEffect, useState } from 'react';
+﻿ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as ExpoLocation from 'expo-location';
-import { actualizarUbicacion } from '../../services/ubicaciones.service';
- import {
+import {
   ActivityIndicator,
   Alert,
   Linking,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import WebView, { type WebViewMessageEvent } from 'react-native-webview';
 
-import MapView, { Marker, Polyline } from 'react-native-maps';
 import { api } from '../../services/api';
-import { cambiarEstadoViaje, SolicitudViaje } from '../../services/viajes.service';
+import { actualizarUbicacion } from '../../services/ubicaciones.service';
+import {
+  cambiarEstadoViaje,
+  type SolicitudViaje,
+} from '../../services/viajes.service';
+
+type Coordenada = {
+  latitude: number;
+  longitude: number;
+};
+
+type UbicacionGPS = {
+  latitud: number;
+  longitud: number;
+};
+
+function convertirCoordenada(latitud: unknown, longitud: unknown): Coordenada | null {
+  const lat = Number(latitud);
+  const lon = Number(longitud);
+
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    lat < -90 ||
+    lat > 90 ||
+    lon < -180 ||
+    lon > 180
+  ) {
+    return null;
+  }
+
+  return { latitude: lat, longitude: lon };
+}
+
+function crearMapaHTML(origen: Coordenada | null, destino: Coordenada | null): string {
+  // La configuración se serializa como JSON para insertar coordenadas numéricas seguras.
+  const configuracion = JSON.stringify({ origen, destino });
+
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Mapa Tura Móvil</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <style>
+    html, body, #map {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background: #e9eef3;
+      overflow: hidden;
+    }
+    .leaflet-control-attribution { font-size: 9px; }
+    .conductor-icon {
+      width: 20px;
+      height: 20px;
+      border: 3px solid #ffffff;
+      border-radius: 50%;
+      background: #0877d1;
+      box-shadow: 0 1px 6px rgba(0,0,0,.45);
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script>
+    (function () {
+      const config = ${configuracion};
+      const puntoInicial = config.origen || config.destino || { latitude: 3.88, longitude: -77.02 };
+      const mapa = L.map('map', { zoomControl: true }).setView(
+        [puntoInicial.latitude, puntoInicial.longitude], 14
+      );
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+      }).addTo(mapa);
+
+      const puntos = [];
+      if (config.origen) {
+        const origen = [config.origen.latitude, config.origen.longitude];
+        L.marker(origen).addTo(mapa).bindPopup('Recogida del pasajero');
+        puntos.push(origen);
+      }
+      if (config.destino) {
+        const destino = [config.destino.latitude, config.destino.longitude];
+        L.marker(destino).addTo(mapa).bindPopup('Destino del viaje');
+        puntos.push(destino);
+      }
+      if (puntos.length === 2) {
+        L.polyline(puntos, {
+          color: '#0877d1',
+          weight: 5,
+          opacity: 0.85,
+          dashArray: '8 7'
+        }).addTo(mapa);
+        const iguales = puntos[0][0] === puntos[1][0] && puntos[0][1] === puntos[1][1];
+        if (iguales) {
+          mapa.setView(puntos[0], 16);
+        } else {
+          mapa.fitBounds(puntos, { padding: [28, 28], maxZoom: 16 });
+        }
+      } else if (puntos.length === 1) {
+        mapa.setView(puntos[0], 16);
+      }
+
+      let marcadorConductor = null;
+      window.actualizarConductor = function (latitud, longitud) {
+        const lat = Number(latitud);
+        const lon = Number(longitud);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+        const posicion = [lat, lon];
+        if (!marcadorConductor) {
+          const icono = L.divIcon({
+            className: '',
+            html: '<div class="conductor-icon"></div>',
+            iconSize: [26, 26],
+            iconAnchor: [13, 13]
+          });
+          marcadorConductor = L.marker(posicion, { icon: icono, zIndexOffset: 1000 })
+            .addTo(mapa)
+            .bindPopup('Ubicación del conductor');
+        } else {
+          marcadorConductor.setLatLng(posicion);
+        }
+      };
+
+      mapa.whenReady(function () {
+        setTimeout(function () {
+          mapa.invalidateSize();
+          if (window.ReactNativeWebView) {
+            window.ReactNativeWebView.postMessage('MAPA_LISTO');
+          }
+        }, 250);
+      });
+    })();
+  </script>
+</body>
+</html>`;
+}
 
 export default function ViajeActivoScreen() {
   const [viaje, setViaje] = useState<SolicitudViaje | null>(null);
   const [cargando, setCargando] = useState(true);
   const [procesando, setProcesando] = useState(false);
-function navegarAlPasajero() {
-  if (!viaje) return;
+  const mapaRef = useRef<WebView<{}> | null>(null);
+  const mapaListoRef = useRef(false);
+  const ultimaUbicacionRef = useRef<UbicacionGPS | null>(null);
 
-  const origen = `${Number(viaje.origen_latitud)},${Number(viaje.origen_longitud)}`;
+  const origen = useMemo(
+    () => convertirCoordenada(viaje?.origen_latitud, viaje?.origen_longitud),
+    [viaje?.origen_latitud, viaje?.origen_longitud]
+  );
+  const destino = useMemo(
+    () => convertirCoordenada(viaje?.destino_latitud, viaje?.destino_longitud),
+    [viaje?.destino_latitud, viaje?.destino_longitud]
+  );
+  const mapaHTML = useMemo(
+    () => crearMapaHTML(origen, destino),
+    [origen, destino]
+  );
 
-  const url = `https://www.google.com/maps/dir/?api=1&destination=${origen}&travelmode=driving`;
-
-  Linking.openURL(url).catch(() => {
-    Alert.alert('Error', 'No se pudo abrir Google Maps.');
-  });
-}
-
-function navegarAlDestino() {
-  if (!viaje) return;
-
-  const destino = `${Number(viaje.destino_latitud)},${Number(viaje.destino_longitud)}`;
-
-  const url = `https://www.google.com/maps/dir/?api=1&destination=${destino}&travelmode=driving`;
-
-  Linking.openURL(url).catch(() => {
-    Alert.alert('Error', 'No se pudo abrir Google Maps.');
-  });
-}
   async function cargarViajeActivo() {
     try {
       const respuesta = await api.get('/viajes/mi-viaje-activo');
@@ -62,6 +206,26 @@ function navegarAlDestino() {
     cargarViajeActivo();
   }, []);
 
+  function actualizarMarcadorEnMapa(ubicacion: UbicacionGPS) {
+    ultimaUbicacionRef.current = ubicacion;
+
+    if (mapaListoRef.current) {
+      const script = `window.actualizarConductor && window.actualizarConductor(${ubicacion.latitud}, ${ubicacion.longitud}); true;`;
+      mapaRef.current?.injectJavaScript(script);
+    }
+  }
+
+  function manejarMensajeMapa(event: WebViewMessageEvent) {
+    if (event.nativeEvent.data === 'MAPA_LISTO') {
+      mapaListoRef.current = true;
+      const ultimaUbicacion = ultimaUbicacionRef.current;
+      if (ultimaUbicacion) {
+        const script = `window.actualizarConductor && window.actualizarConductor(${ultimaUbicacion.latitud}, ${ultimaUbicacion.longitud}); true;`;
+        mapaRef.current?.injectJavaScript(script);
+      }
+    }
+  }
+
   useEffect(() => {
     if (
       !viaje ||
@@ -75,15 +239,14 @@ function navegarAlDestino() {
 
     async function iniciarSeguimientoGPS() {
       try {
-        const permiso =
-          await ExpoLocation.requestForegroundPermissionsAsync();
-          console.log('GPS: permiso de ubicación:', permiso.status);
+        const permiso = await ExpoLocation.requestForegroundPermissionsAsync();
+        console.log('GPS: permiso de ubicación:', permiso.status);
 
         if (permiso.status !== 'granted') {
           if (!cancelado) {
             Alert.alert(
               'Permiso GPS',
-              'Debes permitir el acceso a la ubicaciÃ³n para compartir tu recorrido.'
+              'Debes permitir el acceso a la ubicación para compartir tu recorrido.'
             );
           }
           return;
@@ -94,7 +257,14 @@ function navegarAlDestino() {
         });
 
         if (cancelado) return;
-console.log('GPS: enviando primera ubicación');
+
+        const ubicacionInicial = {
+          latitud: posicion.coords.latitude,
+          longitud: posicion.coords.longitude,
+        };
+        actualizarMarcadorEnMapa(ubicacionInicial);
+
+        console.log('GPS: enviando primera ubicación');
         await actualizarUbicacion({
           latitud: posicion.coords.latitude,
           longitud: posicion.coords.longitude,
@@ -110,18 +280,28 @@ console.log('GPS: enviando primera ubicación');
             distanceInterval: 5,
           },
           async (nuevaPosicion: ExpoLocation.LocationObject) => {
+            const nuevaUbicacion = {
+              latitud: nuevaPosicion.coords.latitude,
+              longitud: nuevaPosicion.coords.longitude,
+            };
+            actualizarMarcadorEnMapa(nuevaUbicacion);
+
             try {
               await actualizarUbicacion({
                 latitud: nuevaPosicion.coords.latitude,
                 longitud: nuevaPosicion.coords.longitude,
-                precision_metros:
-                  nuevaPosicion.coords.accuracy ?? undefined,
+                precision_metros: nuevaPosicion.coords.accuracy ?? undefined,
               });
             } catch (error) {
-              console.warn('Error enviando ubicaciÃ³n GPS:', error);
+              console.warn('Error enviando ubicación GPS:', error);
             }
           }
         );
+
+        if (cancelado) {
+          suscripcion.remove();
+          suscripcion = null;
+        }
       } catch (error) {
         console.warn('Error iniciando seguimiento GPS:', error);
       }
@@ -135,10 +315,37 @@ console.log('GPS: enviando primera ubicación');
     };
   }, [viaje?.id, viaje?.estado]);
 
+  async function abrirNavegacion(coordenadaDestino: Coordenada | null) {
+    if (!coordenadaDestino) {
+      Alert.alert('Ubicación no disponible', 'El viaje no tiene coordenadas válidas para navegar.');
+      return;
+    }
+
+    const ubicacionActual = ultimaUbicacionRef.current;
+    let url: string;
+
+    if (ubicacionActual) {
+      const ruta = `${ubicacionActual.latitud},${ubicacionActual.longitud};${coordenadaDestino.latitude},${coordenadaDestino.longitude}`;
+      url = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${encodeURIComponent(ruta)}`;
+    } else {
+      url = `https://www.openstreetmap.org/?mlat=${coordenadaDestino.latitude}&mlon=${coordenadaDestino.longitude}#map=16/${coordenadaDestino.latitude}/${coordenadaDestino.longitude}`;
+    }
+
+    try {
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert('Error', 'No se pudo abrir el mapa de navegación.');
+    }
+  }
+
   async function avanzarEstado() {
     if (!viaje || procesando) return;
 
-    const siguienteEstado =
+    const siguienteEstado:
+      | 'en_camino'
+      | 'en_curso'
+      | 'completado'
+      | null =
       viaje.estado === 'aceptado'
         ? 'en_camino'
         : viaje.estado === 'en_camino'
@@ -152,21 +359,17 @@ console.log('GPS: enviando primera ubicación');
     try {
       setProcesando(true);
 
-      const respuesta = await cambiarEstadoViaje(
-        viaje.id,
-        siguienteEstado
-      );
-
+      const respuesta = await cambiarEstadoViaje(viaje.id, siguienteEstado);
       setViaje(respuesta.viaje || null);
 
       if (siguienteEstado === 'completado') {
         Alert.alert(
           'Viaje completado',
-          'El servicio terminÃ³ correctamente.',
+          'El servicio terminó correctamente.',
           [{ text: 'Aceptar', onPress: () => setViaje(null) }]
         );
       } else {
-        Alert.alert('Tura MÃ³vil', 'Estado del viaje actualizado.');
+        Alert.alert('Tura Móvil', 'Estado del viaje actualizado.');
       }
     } catch (error: any) {
       Alert.alert(
@@ -193,7 +396,7 @@ console.log('GPS: enviando primera ubicación');
       <View style={styles.centrado}>
         <Text style={styles.titulo}>No tienes un viaje activo</Text>
         <Text style={styles.descripcion}>
-          Cuando aceptes una solicitud, aparecerÃ¡ aquÃ­.
+          Cuando aceptes una solicitud, aparecerá aquí.
         </Text>
       </View>
     );
@@ -213,25 +416,31 @@ console.log('GPS: enviando primera ubicación');
   };
 
   return (
-    <View style={styles.contenedor}>
+    <ScrollView
+      style={styles.contenedor}
+      contentContainerStyle={styles.contenido}
+      showsVerticalScrollIndicator={false}
+    >
       <Text style={styles.titulo}>Viaje activo</Text>
 
       <View style={styles.tarjeta}>
-        <Text style={styles.estado}>{estados[viaje.estado || '']}</Text>
+        <Text style={styles.estado}>{estados[viaje.estado || ''] || 'VIAJE ACTIVO'}</Text>
 
-        <Text style={styles.etiqueta}>TIPO DE VEHÃCULO</Text>
+        <Text style={styles.etiqueta}>TIPO DE VEHÍCULO</Text>
         <Text style={styles.valor}>{viaje.tipo_vehiculo}</Text>
 
         <Text style={styles.etiqueta}>ORIGEN</Text>
         <Text style={styles.valor}>
-          {Number(viaje.origen_latitud).toFixed(5)},{' '}
-          {Number(viaje.origen_longitud).toFixed(5)}
+          {origen
+            ? `${origen.latitude.toFixed(5)}, ${origen.longitude.toFixed(5)}`
+            : 'Coordenadas no disponibles'}
         </Text>
 
         <Text style={styles.etiqueta}>DESTINO</Text>
         <Text style={styles.valor}>
-          {Number(viaje.destino_latitud).toFixed(5)},{' '}
-          {Number(viaje.destino_longitud).toFixed(5)}
+          {destino
+            ? `${destino.latitude.toFixed(5)}, ${destino.longitude.toFixed(5)}`
+            : 'Coordenadas no disponibles'}
         </Text>
 
         <Text style={styles.etiqueta}>TARIFA</Text>
@@ -239,63 +448,37 @@ console.log('GPS: enviando primera ubicación');
           ${Number(viaje.tarifa).toLocaleString('es-CO')} COP
         </Text>
       </View>
+
       <View style={styles.mapaContenedor}>
         <Text style={styles.tituloMapa}>RECORRIDO DEL VIAJE</Text>
-
-        <MapView
+        <WebView<{}>
+          ref={mapaRef}
           style={styles.mapa}
-          initialRegion={{
-            latitude:
-              (Number(viaje.origen_latitud) +
-                Number(viaje.destino_latitud)) / 2,
-            longitude:
-              (Number(viaje.origen_longitud) +
-                Number(viaje.destino_longitud)) / 2,
-            latitudeDelta: 0.015,
-            longitudeDelta: 0.015,
+          source={{ html: mapaHTML }}
+          originWhitelist={['*']}
+          javaScriptEnabled
+          domStorageEnabled
+          scrollEnabled={false}
+          onLoadStart={() => {
+            mapaListoRef.current = false;
           }}
-        >
-          <Marker
-            coordinate={{
-              latitude: Number(viaje.origen_latitud),
-              longitude: Number(viaje.origen_longitud),
-            }}
-            title="Recogida del pasajero"
-            pinColor="green"
-          />
-
-          <Marker
-            coordinate={{
-              latitude: Number(viaje.destino_latitud),
-              longitude: Number(viaje.destino_longitud),
-            }}
-            title="Destino del viaje"
-            pinColor="red"
-          />
-
-          <Polyline
-            coordinates={[
-              {
-                latitude: Number(viaje.origen_latitud),
-                longitude: Number(viaje.origen_longitud),
-              },
-              {
-                latitude: Number(viaje.destino_latitud),
-                longitude: Number(viaje.destino_longitud),
-              },
-            ]}
-            strokeColor="#0877D1"
-            strokeWidth={4}
-          />
-        </MapView>
+          onLoadEnd={() => {
+            console.log('Mapa OpenStreetMap: documento cargado');
+          }}
+          onMessage={manejarMensajeMapa}
+        />
+        <Text style={styles.notaMapa}>
+          La línea muestra el trayecto directo entre origen y destino. El punto azul indica la ubicación GPS del conductor.
+        </Text>
       </View>
-            {viaje.estado === 'aceptado' && (
+
+      {(viaje.estado === 'aceptado' || viaje.estado === 'en_camino') && (
         <TouchableOpacity
           style={styles.botonNavegacion}
-          onPress={navegarAlPasajero}
+          onPress={() => abrirNavegacion(origen)}
         >
           <Text style={styles.textoBotonNavegacion}>
-            ðŸ“ NAVEGAR HACIA EL PASAJERO
+            NAVEGAR HACIA EL PASAJERO
           </Text>
         </TouchableOpacity>
       )}
@@ -303,19 +486,15 @@ console.log('GPS: enviando primera ubicación');
       {viaje.estado === 'en_curso' && (
         <TouchableOpacity
           style={styles.botonNavegacion}
-          onPress={navegarAlDestino}
+          onPress={() => abrirNavegacion(destino)}
         >
-          <Text style={styles.textoBotonNavegacion}>
-            ðŸ NAVEGAR AL DESTINO
-          </Text>
+          <Text style={styles.textoBotonNavegacion}>NAVEGAR AL DESTINO</Text>
         </TouchableOpacity>
       )}
+
       {viaje.estado !== 'completado' && (
         <TouchableOpacity
-          style={[
-            styles.boton,
-            procesando && styles.botonDesactivado,
-          ]}
+          style={[styles.boton, procesando && styles.botonDesactivado]}
           disabled={procesando}
           onPress={avanzarEstado}
         >
@@ -328,7 +507,7 @@ console.log('GPS: enviando primera ubicación');
           )}
         </TouchableOpacity>
       )}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -336,8 +515,11 @@ const styles = StyleSheet.create({
   contenedor: {
     flex: 1,
     backgroundColor: '#F2F5F9',
+  },
+  contenido: {
     padding: 18,
     paddingTop: 55,
+    paddingBottom: 35,
   },
   centrado: {
     flex: 1,
@@ -401,7 +583,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     textAlign: 'center',
   },
-    mapaContenedor: {
+  mapaContenedor: {
     backgroundColor: '#FFFFFF',
     borderRadius: 15,
     padding: 12,
@@ -418,6 +600,13 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 250,
     borderRadius: 12,
+    backgroundColor: '#E9EEF3',
+  },
+  notaMapa: {
+    color: '#687386',
+    fontSize: 11,
+    marginTop: 8,
+    lineHeight: 16,
   },
   botonNavegacion: {
     backgroundColor: '#16834A',
@@ -432,4 +621,3 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 });
-

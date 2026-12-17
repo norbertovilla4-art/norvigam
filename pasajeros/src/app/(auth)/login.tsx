@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 
-import { iniciarSesion } from '@/services/auth.service';
+import { cerrarSesion, iniciarSesion } from '@/services/auth.service';
 
 export default function LoginScreen() {
   const [telefono, setTelefono] = useState('');
@@ -36,6 +36,7 @@ export default function LoginScreen() {
       );
 
       if (usuario.rol !== 'pasajero') {
+        await cerrarSesion();
         Alert.alert('Acceso no permitido', 'Esta aplicación es para pasajeros.');
         return;
       }
