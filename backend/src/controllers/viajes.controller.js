@@ -1,5 +1,6 @@
  
 const pool = require('../config/database');
+const { notificarConductoresNuevaSolicitud } = require('../services/notificaciones.service');
 // Convertir coordenadas GPS en una dirección legible
 async function obtenerDireccion(latitud, longitud) {
   try {
@@ -213,6 +214,10 @@ async function solicitarViaje(req, res) {
         calculo.tarifa
       ]
     );
+
+    notificarConductoresNuevaSolicitud(resultado.rows[0]).catch((error) => {
+      console.error('No se pudo enviar el aviso push de nueva solicitud:', error.message);
+    });
 
     return res.status(201).json({
       success: true,
