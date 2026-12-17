@@ -1,4 +1,4 @@
-﻿
+
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -15,6 +15,7 @@ const ubicacionesRoutes = require('./routes/ubicaciones.routes');
 const app = express();
 const adminRoutes = require('./routes/admin.routes');
 const documentosRoutes = require('./routes/documentos.routes');
+const notificacionesRoutes = require('./routes/notificaciones.routes');
 app.use(helmet());
 // CORS restringido a equipos de desarrollo y redes privadas
 const corsOptions = {
@@ -39,6 +40,7 @@ app.use('/api/ubicaciones', ubicacionesRoutes);
 app.use('/api/busqueda', busquedaRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/documentos', documentosRoutes);
+app.use('/api/notificaciones', notificacionesRoutes);
 // Ruta principal
 app.get('/', (req, res) => {
   res.json({
